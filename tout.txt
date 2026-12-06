@@ -1,0 +1,380 @@
+﻿
+package com.travelbook.servicereservations.entity;
+
+import jakarta.persistence.*;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.time.LocalDateTime;
+
+@Entity
+@Getter
+@Setter
+@AllArgsConstructor
+@NoArgsConstructor
+@Table(name = "reservations")
+public class Reservation {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false)
+    private Long userId;
+
+    @Column(nullable = false)
+    private Long voyageId;
+
+    @Column(nullable = false)
+    private Integer nombrePersonnes;
+
+    @Column(nullable = false, updatable = false)
+    private LocalDateTime dateReservation;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private StatutReservation statut;
+}
+package com.travelbook.servicereservations.entity;
+
+public enum StatutReservation {
+    EN_ATTENTE,
+    CONFIRMEE,
+    Anullee
+}
+
+package com.travelbook.servicereservations.service;
+
+import com.travelbook.servicereservations.dto.ReservationRequestDTO;
+import com.travelbook.servicereservations.dto.ReservationResponseDTO;
+import com.travelbook.servicereservations.entity.Reservation;
+import com.travelbook.servicereservations.entity.StatutReservation;
+import com.travelbook.servicereservations.repository.ReservationRepository;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Service
+public class ReservationService {
+
+    private final ReservationRepository reservationRepository;
+
+    public ReservationService(
+            ReservationRepository reservationRepository) {
+        this.reservationRepository = reservationRepository;
+    }
+
+    public List<ReservationResponseDTO> getAllReservations() {
+        return reservationRepository.findAll()
+                .stream()
+                .map(this::toDTO)
+                .toList();
+    }
+
+    public ReservationResponseDTO getReservationById(Long id) {
+        return toDTO(findReservation(id));
+    }
+
+    public ReservationResponseDTO createReservation(
+            ReservationRequestDTO dto) {
+
+        if (dto.statut() != StatutReservation.EN_ATTENTE) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Une nouvelle rÃ©servation doit Ãªtre EN_ATTENTE"
+            );
+        }
+
+        Reservation reservation = new Reservation();
+
+        reservation.setUserId(dto.userId());
+        reservation.setVoyageId(dto.voyageId());
+        reservation.setNombrePersonnes(dto.nombrePersonnes());
+        reservation.setDateReservation(LocalDateTime.now());
+        reservation.setStatut(StatutReservation.EN_ATTENTE);
+
+        return toDTO(reservationRepository.save(reservation));
+    }
+
+    public ReservationResponseDTO updateReservation(
+            Long id, ReservationRequestDTO dto) {
+
+        Reservation reservation = findReservation(id);
+
+        reservation.setUserId(dto.userId());
+        reservation.setVoyageId(dto.voyageId());
+        reservation.setNombrePersonnes(dto.nombrePersonnes());
+        reservation.setStatut(dto.statut());
+
+        return toDTO(reservationRepository.save(reservation));
+    }
+
+    public void deleteReservation(Long id) {
+        Reservation reservation = findReservation(id);
+        reservationRepository.delete(reservation);
+    }
+
+    private Reservation findReservation(Long id) {
+        return reservationRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "RÃ©servation introuvable : " + id
+                ));
+    }
+
+    private ReservationResponseDTO toDTO(Reservation reservation) {
+        return new ReservationResponseDTO(
+                reservation.getId(),
+                reservation.getUserId(),
+                reservation.getVoyageId(),
+                reservation.getNombrePersonnes(),
+                reservation.getDateReservation(),
+                reservation.getStatut()
+        );
+    }
+}
+
+package com.travelbook.servicereservations.controller;
+
+import com.travelbook.servicereservations.dto.ReservationRequestDTO;
+import com.travelbook.servicereservations.dto.ReservationResponseDTO;
+import com.travelbook.servicereservations.service.ReservationService;
+
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/reservations")
+public class ReservationController {
+
+    private final ReservationService reservationService;
+
+    public ReservationController(
+            ReservationService reservationService) {
+        this.reservationService = reservationService;
+    }
+
+    @GetMapping
+    public List<ReservationResponseDTO> getAllReservations() {
+        return reservationService.getAllReservations();
+    }
+
+    @GetMapping("/{id}")
+    public ReservationResponseDTO getReservationById(
+            @PathVariable Long id) {
+        return reservationService.getReservationById(id);
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public ReservationResponseDTO createReservation(
+            @Valid @RequestBody ReservationRequestDTO dto) {
+        return reservationService.createReservation(dto);
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<ReservationResponseDTO> updateReservation(
+            @PathVariable Long id,
+            @Valid @RequestBody ReservationRequestDTO dto) {
+
+        return ResponseEntity.ok(
+                reservationService.updateReservation(id, dto)
+        );
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteReservation(
+            @PathVariable Long id) {
+
+        reservationService.deleteReservation(id);
+        return ResponseEntity.noContent().build();
+    }
+}
+
+package com.travelbook.servicereservations.dto;
+
+import com.travelbook.servicereservations.entity.StatutReservation;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+
+public record ReservationRequestDTO(
+
+        @NotNull
+        @Positive
+        Long userId,
+
+        @NotNull
+        @Positive
+        Long voyageId,
+
+        @NotNull
+        @Positive
+        Integer nombrePersonnes,
+
+        @NotNull
+        StatutReservation statut
+
+) {
+}
+
+package com.travelbook.servicereservations.dto;
+
+import com.travelbook.servicereservations.entity.StatutReservation;
+import java.time.LocalDateTime;
+
+public record ReservationResponseDTO(
+        Long id,
+        Long userId,
+        Long voyageId,
+        Integer nombrePersonnes,
+        LocalDateTime dateReservation,
+        StatutReservation statut
+) {
+}
+package com.travelbook.servicetrajets.entity;
+import jakarta.persistence.*;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+@Entity
+@Getter
+@Setter
+@AllArgsConstructor
+@NoArgsConstructor
+@Table(name = "trajets")
+public class Trajet {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false)
+    private Long voyageId;
+
+    @Column(nullable = false)
+    private String villeDepart;
+
+    @Column(nullable = false)
+    private String villeArrivee;
+
+    @Column(nullable = false)
+    private LocalDateTime dateHeureDepart;
+
+    @Column(nullable = false)
+    private LocalDateTime dateHeureArrivee;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private MoyenTransport moyenTransport;
+
+    @Column(nullable = false, precision = 10, scale = 2)
+    private BigDecimal prix;
+}
+package com.travelbook.servicetrajets.service;
+
+import com.travelbook.servicetrajets.dto.TrajetRequestDTO;
+import com.travelbook.servicetrajets.dto.TrajetResponseDTO;
+import com.travelbook.servicetrajets.entity.Trajet;
+import com.travelbook.servicetrajets.repository.TrajetRepository;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
+
+@Service
+public class TrajetService {
+
+    private final TrajetRepository trajetRepository;
+
+    public TrajetService(TrajetRepository trajetRepository) {
+        this.trajetRepository = trajetRepository;
+    }
+
+    public List<TrajetResponseDTO> getAllTrajets() {
+        return trajetRepository.findAll()
+                .stream()
+                .map(this::toDTO)
+                .toList();
+    }
+
+    public TrajetResponseDTO getTrajetById(Long id) {
+        return toDTO(findTrajet(id));
+    }
+
+    public List<TrajetResponseDTO> getTrajetsByVoyageId(Long voyageId) {
+        return trajetRepository.findByVoyageId(voyageId)
+                .stream()
+                .map(this::toDTO)
+                .toList();
+    }
+
+    public TrajetResponseDTO createTrajet(TrajetRequestDTO dto) {
+        Trajet trajet = new Trajet();
+        updateEntity(trajet, dto);
+
+        return toDTO(trajetRepository.save(trajet));
+    }
+
+    public TrajetResponseDTO updateTrajet(
+            Long id, TrajetRequestDTO dto) {
+
+        Trajet trajet = findTrajet(id);
+        updateEntity(trajet, dto);
+
+        return toDTO(trajetRepository.save(trajet));
+    }
+
+    public void deleteTrajet(Long id) {
+        Trajet trajet = findTrajet(id);
+        trajetRepository.delete(trajet);
+    }
+
+    private Trajet findTrajet(Long id) {
+        return trajetRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Trajet introuvable : " + id
+                ));
+    }
+
+    private void updateEntity(Trajet trajet, TrajetRequestDTO dto) {
+        trajet.setVoyageId(dto.voyageId());
+        trajet.setVilleDepart(dto.villeDepart());
+        trajet.setVilleArrivee(dto.villeArrivee());
+        trajet.setDateHeureDepart(dto.dateHeureDepart());
+        trajet.setDateHeureArrivee(dto.dateHeureArrivee());
+        trajet.setMoyenTransport(dto.moyenTransport());
+        trajet.setPrix(dto.prix());
+    }
+
+    private TrajetResponseDTO toDTO(Trajet trajet) {
+        return new TrajetResponseDTO(
+                trajet.getId(),
+                trajet.getVoyageId(),
+                trajet.getVilleDepart(),
+                trajet.getVilleArrivee(),
+                trajet.getDateHeureDepart(),
+                trajet.getDateHeureArrivee(),
+                trajet.getMoyenTransport(),
+                trajet.getPrix()
+        );
+    }
+}
+
